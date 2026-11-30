@@ -11,6 +11,12 @@ import (
 	"sync"
 )
 
+// TODO: modify group constants in spec.md:236 to cjdict instead of cjtrace.
+const 哲理類 = "abcdefg"
+const 筆劃類 = "hijklmn"
+const 人體類 = "opqr"
+const 字形類 = "stuvwy"
+
 //go:generate go run ../internal/tools/gencode -in $CJ5_JSON -out cjcode.csv
 //go:embed cjcode.csv
 var rawCodes []byte

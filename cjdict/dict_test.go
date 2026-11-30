@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-var 哲理類 = "abcdefg"
-var 筆劃類 = "hijklmn"
-var 人體類 = "opqr"
-var 字形類 = "stuvwy"
-
 func TestGetChars(t *testing.T) {
 	useTestCodes(t)
 
