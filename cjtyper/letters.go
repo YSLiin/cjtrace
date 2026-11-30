@@ -15,13 +15,12 @@ var letterMap = map[rune]rune{
 	's': '尸', 't': '廿', 'u': '山', 'v': '女', 'w': '田', 'x': '難', 'y': '卜',
 	'尸': '尸', '廿': '廿', '山': '山', '女': '女', '田': '田', '難': '難', '卜': '卜',
 }
+var revLetterMap = make(map[rune]rune, len(letterMap))
 
-// TODO: derive from letterMap instead
-var revLetterMap = map[rune]rune{
-	'日': 'a', '月': 'b', '金': 'c', '木': 'd', '水': 'e', '火': 'f', '土': 'g',
-	'竹': 'h', '戈': 'i', '十': 'j', '大': 'k', '中': 'l', '一': 'm', '弓': 'n',
-	'人': 'o', '心': 'p', '手': 'q', '口': 'r',
-	'尸': 's', '廿': 't', '山': 'u', '女': 'v', '田': 'w', '難': 'x', '卜': 'y',
+func init() {
+	for k, v := range letterMap {
+		revLetterMap[v] = k
+	}
 }
 
 func ToLetter(alpha rune) (rune, bool) {
