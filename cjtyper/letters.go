@@ -1,6 +1,9 @@
 package cjtyper
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 var letterMap = map[rune]rune{
 	'a': '日', 'b': '月', 'c': '金', 'd': '木', 'e': '水', 'f': '火', 'g': '土',
@@ -19,7 +22,9 @@ var revLetterMap = make(map[rune]rune, len(letterMap))
 
 func init() {
 	for k, v := range letterMap {
-		revLetterMap[v] = k
+		if unicode.IsLower(k) {
+			revLetterMap[v] = k
+		}
 	}
 }
 

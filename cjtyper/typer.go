@@ -1,37 +1,39 @@
-// TODO: 2. Naming...
 package cjtyper
 
 import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
+type CheckState int8
 type CommitMsg struct {
 	Input   string
 	Correct bool
+	// TODO: add elapsed time
 }
-type CheckState int8
+
+type bufferCheck int8
+type keymap struct {
+	Commit key.Binding
+}
 
 const (
 	Viable    CheckState = 0
 	Matched   CheckState = 1
 	Unmatched CheckState = -1
-
-	maxLetters = 5 // TODO: make configurable for terms later
-)
-
-var (
-	correctStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("40"))
-	incorrectStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 )
 
 type Model struct {
-	// TODO: use CommitKeys field instead of boolean
-	CommitBySpace bool
+	MarkWrongKey bool
+	KeyMap       keymap
+
+	correctStyle   lipgloss.Style
+	incorrectStyle lipgloss.Style
 
 	textInput textinput.Model
 	State     CheckState
@@ -43,15 +45,24 @@ type Model struct {
 func New() Model {
 	ti := textinput.New()
 	ti.Focus()
+	ti.CharLimit = 5
+	kmap := keymap{Commit: key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("space", "commit"))}
 
-	return Model{
-		textInput:     ti,
-		CommitBySpace: true,
+	m := Model{
+		textInput:    ti,
+		KeyMap:       kmap,
+		MarkWrongKey: true,
 	}
+	m.SetStyles(DefaultStyles(true))
+	for _, opt := range opts {
+		opt(&m)
+	}
+
+	return m
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, textinput.Blink)
+	return textinput.Blink
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -61,11 +72,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if !m.active {
 			return m, nil
 		}
-		key := msg.Key()
 
-		// TODO: what about if pasted?
-		n := len([]rune(m.textInput.Value()))
-		if key.Code == tea.KeyEnter || (m.CommitBySpace && key.Code == tea.KeySpace) {
+		// commit
+		if key.Matches(msg, m.KeyMap.Commit) {
 			m.Blur()
 			msg := CommitMsg{
 				Input:   m.textInput.Value(),
@@ -74,7 +83,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, func() tea.Msg { return msg }
 		} else if len(msg.Text) == 0 {
 			m.textInput, cmd = m.textInput.Update(msg)
-		} else if n < maxLetters {
+		} else {
 			text := []rune(strings.ToLower(msg.Text))[0]
 			if letter, ok := ToLetter(text); ok {
 				msg.Text = string(letter)
@@ -83,11 +92,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 
 		m.checkInput()
-
-	case tea.BackgroundColorMsg:
-		// TODO: how to inherit custom styles?
-		styles := textinput.DefaultStyles(msg.IsDark())
-		m.textInput.SetStyles(styles)
 	}
 	return m, cmd
 }
@@ -98,10 +102,12 @@ func (m Model) View() string {
 	switch m.State {
 	case Matched:
 		if !m.active {
-			s.Focused.Text = correctStyle
+			s.Focused.Text = m.correctStyle
 		}
 	case Unmatched:
-		s.Focused.Text = incorrectStyle
+		if m.MarkWrongKey || !m.active {
+			s.Focused.Text = m.incorrectStyle
+		}
 	}
 	ti.SetStyles(s)
 	return ti.View()
@@ -114,18 +120,50 @@ func (m *Model) checkInput() {
 	}
 
 	code := ToKeys(m.textInput.Value())
+	matchPrefix := slices.ContainsFunc(m.codes, func(expected string) bool { return strings.HasPrefix(expected, code) })
 	if slices.Contains(m.codes, code) {
 		m.State = Matched
-	} else if slices.ContainsFunc(m.codes, func(expected string) bool { return strings.HasPrefix(expected, code) }) {
+	} else if len(code) == 0 || matchPrefix {
 		m.State = Viable
 	} else {
 		m.State = Unmatched
 	}
 }
 
+/* Public Methods */
+
+type Styles struct {
+	Input              textinput.Styles
+	Correct, Incorrect lipgloss.Style
+}
+
+func DefaultStyles(isDark bool) Styles {
+	lightDark := lipgloss.LightDark(isDark)
+	return Styles{
+		Input:     textinput.DefaultStyles(isDark),
+		Correct:   lipgloss.NewStyle().Foreground(lightDark(lipgloss.Color("28"), lipgloss.Color("82"))),
+		Incorrect: lipgloss.NewStyle().Foreground(lightDark(lipgloss.Color("160"), lipgloss.Color("203"))),
+	}
+}
+
+func (m Model) Styles() Styles {
+	return Styles{
+		Input:     m.textInput.Styles(),
+		Correct:   m.correctStyle,
+		Incorrect: m.incorrectStyle,
+	}
+}
+
+func (m *Model) SetStyles(styles Styles) {
+	m.textInput.SetStyles(styles.Input)
+	m.correctStyle = styles.Correct
+	m.incorrectStyle = styles.Incorrect
+}
+
 func (m *Model) SetCodes(codes []string) {
 	m.codes = slices.Clone(codes)
 	m.textInput.SetValue("")
+	m.checkInput()
 }
 
 func (m *Model) Focus() {
