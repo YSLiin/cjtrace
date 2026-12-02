@@ -16,8 +16,6 @@ type CommitMsg struct {
 	Correct bool
 	// TODO: add elapsed time
 }
-
-type bufferCheck int8
 type keymap struct {
 	Commit key.Binding
 }
@@ -54,9 +52,6 @@ func New() Model {
 		MarkWrongKey: true,
 	}
 	m.SetStyles(DefaultStyles(true))
-	for _, opt := range opts {
-		opt(&m)
-	}
 
 	return m
 }
@@ -84,13 +79,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		} else if len(msg.Text) == 0 {
 			m.textInput, cmd = m.textInput.Update(msg)
 		} else {
-			text := []rune(strings.ToLower(msg.Text))[0]
-			if letter, ok := ToLetter(text); ok {
-				msg.Text = string(letter)
-				m.textInput, cmd = m.textInput.Update(msg)
+			for _, r := range []rune(strings.ToLower(msg.Text)) {
+				if letter, ok := ToLetter(r); ok {
+					msg.Text = string(letter)
+					m.textInput, cmd = m.textInput.Update(msg)
+				}
 			}
 		}
+		m.checkInput()
 
+	case tea.PasteMsg:
+		if !m.active {
+			return m, nil
+		}
+		msg.Content = ToLetters(msg.Content)
+		m.textInput, cmd = m.textInput.Update(msg)
 		m.checkInput()
 	}
 	return m, cmd

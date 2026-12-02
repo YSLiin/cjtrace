@@ -34,13 +34,13 @@ func ToLetter(alpha rune) (rune, bool) {
 }
 
 func ToLetters(alphas string) string {
-	letters := make([]string, 0, len(alphas))
+	var letters strings.Builder
 	for _, alpha := range alphas {
 		if letter, ok := ToLetter(alpha); ok {
-			letters = append(letters, string(letter))
+			letters.WriteRune(letter)
 		}
 	}
-	return strings.Join(letters, "")
+	return letters.String()
 }
 
 func ToKey(letter rune) (rune, bool) {
@@ -49,11 +49,11 @@ func ToKey(letter rune) (rune, bool) {
 }
 
 func ToKeys(letters string) string {
-	keys := make([]string, 0, len(letters))
+	var keys strings.Builder
 	for _, letter := range []rune(letters) {
 		if alpha, ok := ToKey(letter); ok {
-			keys = append(keys, string(alpha))
+			keys.WriteRune(alpha)
 		}
 	}
-	return strings.Join(keys, "")
+	return keys.String()
 }
