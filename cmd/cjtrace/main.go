@@ -3,7 +3,6 @@ package main
 import (
 	"log"
 	"math/rand/v2"
-	"time"
 
 	"github.com/ysliin/cjtrace/cjdict"
 	"github.com/ysliin/cjtrace/cjtyper"
@@ -20,7 +19,6 @@ type Model struct {
 	prompt string
 	typer  cjtyper.Model
 }
-type focusMsg struct{ viable, passed bool }
 
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(tea.RequestBackgroundColor, m.typer.Init())
@@ -35,28 +33,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case cjtyper.CommitMsg:
-		// TODO: move the flash into typer and keep only State modified in checkInput
-		viable := m.typer.State == cjtyper.Viable
 		if msg.Correct {
-			m.typer.State = cjtyper.Matched
-		} else {
-			m.typer.State = cjtyper.Unmatched
-		}
-		return m, tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg {
-			return focusMsg{viable: viable, passed: m.typer.State == cjtyper.Matched}
-		})
-
-	case focusMsg:
-		if msg.passed {
 			m.idx++
 			if m.idx == len(m.pool) {
 				return m, tea.Quit
 			}
+
 			char := m.pool[m.idx]
-			m.typer.SetCodes(m.dataset[char].Codes)
 			m.prompt = string(char)
-		} else if msg.viable {
-			m.typer.State = cjtyper.Viable
+			m.typer.SetCodes(m.dataset[char].Codes)
 		}
 		m.typer.Focus()
 		return m, nil

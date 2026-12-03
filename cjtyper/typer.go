@@ -1,8 +1,10 @@
+// TODO: cjtyper tests for keystroke translation, the cap, viability tracking and the verdict. cjtyper/ has no _test.go yet.
 package cjtyper
 
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
@@ -10,34 +12,39 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-type CheckState int8
+type flashDoneMsg struct{}
 type CommitMsg struct {
 	Input   string
 	Correct bool
-	// TODO: add elapsed time
+	// TODO: add elapsed time and the key committed
+
+	viable bool
 }
 type keymap struct {
 	Commit key.Binding
 }
 
+type bufferCheck int8
+
 const (
-	Viable    CheckState = 0
-	Matched   CheckState = 1
-	Unmatched CheckState = -1
+	unmatched bufferCheck = iota
+	viable
+	matched
 )
 
+// TODO: add an id to make it trackable in the program
 type Model struct {
 	MarkWrongKey bool
 	KeyMap       keymap
 
+	textInput      textinput.Model
 	correctStyle   lipgloss.Style
 	incorrectStyle lipgloss.Style
 
-	textInput textinput.Model
-	State     CheckState
-	active    bool
-
-	codes []string
+	codes    []string
+	state    bufferCheck
+	commit   CommitMsg
+	flashing bool
 }
 
 func New() Model {
@@ -64,20 +71,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		if !m.active {
-			return m, nil
-		}
-
 		// commit
 		if key.Matches(msg, m.KeyMap.Commit) {
 			m.Blur()
-			msg := CommitMsg{
+			m.commit = CommitMsg{
 				Input:   m.textInput.Value(),
-				Correct: m.State == Matched,
+				Correct: m.state == matched,
 			}
-			return m, func() tea.Msg { return msg }
+
+			// flash before committing
+			m.flashing = true
+			return m, tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg { return flashDoneMsg{} })
+
 		} else if len(msg.Text) == 0 {
 			m.textInput, cmd = m.textInput.Update(msg)
+
 		} else {
 			for _, r := range []rune(strings.ToLower(msg.Text)) {
 				if letter, ok := ToLetter(r); ok {
@@ -89,12 +97,22 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.checkInput()
 
 	case tea.PasteMsg:
-		if !m.active {
-			return m, nil
-		}
 		msg.Content = ToLetters(msg.Content)
 		m.textInput, cmd = m.textInput.Update(msg)
 		m.checkInput()
+
+	// TODO: Send 2 messages, flash and commit, at the same time using tea.Batch(), and update the view only after flashdone.
+	// - The verdict is a fact at commit time. Holding it back makes the host wait 500ms for a purely visual effect, leaving it no way to opt out.
+	// - A game may want its own feedback, such as a sound or a score bump, at the moment of commit, not after the typer's animation.
+	// - Elapsed time and tests stay free of the tick.
+	//
+	// The typer sends a FlashedMsg when the flash ends, and the host waits for it before swapping the prompt and calling SetCodes.
+	case flashDoneMsg:
+		// done flashing, now commit
+		m.flashing = false
+		cmd = func() tea.Msg {
+			return m.commit
+		}
 	}
 	return m, cmd
 }
@@ -102,15 +120,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 func (m Model) View() string {
 	ti := m.textInput
 	s := ti.Styles()
-	switch m.State {
-	case Matched:
-		if !m.active {
-			s.Focused.Text = m.correctStyle
-		}
-	case Unmatched:
-		if m.MarkWrongKey || !m.active {
-			s.Focused.Text = m.incorrectStyle
-		}
+	switch {
+	case m.flashing && m.state == matched:
+		s.Blurred.Text = m.correctStyle
+	case m.flashing && m.state != matched:
+		s.Blurred.Text = m.incorrectStyle
+	case m.MarkWrongKey && m.state == unmatched:
+		s.Focused.Text = m.incorrectStyle
 	}
 	ti.SetStyles(s)
 	return ti.View()
@@ -118,18 +134,18 @@ func (m Model) View() string {
 
 func (m *Model) checkInput() {
 	if len(m.codes) == 0 {
-		m.State = Viable
+		m.state = viable
 		return
 	}
 
 	code := ToKeys(m.textInput.Value())
 	matchPrefix := slices.ContainsFunc(m.codes, func(expected string) bool { return strings.HasPrefix(expected, code) })
 	if slices.Contains(m.codes, code) {
-		m.State = Matched
+		m.state = matched
 	} else if len(code) == 0 || matchPrefix {
-		m.State = Viable
+		m.state = viable
 	} else {
-		m.State = Unmatched
+		m.state = unmatched
 	}
 }
 
@@ -157,6 +173,10 @@ func (m Model) Styles() Styles {
 	}
 }
 
+func (m Model) Viable() bool {
+	return m.state == viable
+}
+
 func (m *Model) SetStyles(styles Styles) {
 	m.textInput.SetStyles(styles.Input)
 	m.correctStyle = styles.Correct
@@ -170,9 +190,9 @@ func (m *Model) SetCodes(codes []string) {
 }
 
 func (m *Model) Focus() {
-	m.active = true
+	m.textInput.Focus()
 }
 
 func (m *Model) Blur() {
-	m.active = false
+	m.textInput.Blur()
 }
