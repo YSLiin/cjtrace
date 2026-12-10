@@ -12,13 +12,12 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-type flashDoneMsg struct{}
+type flashedMsg struct{ correct bool }
+type FlashedMsg struct{ Correct bool }
 type CommitMsg struct {
 	Input   string
 	Correct bool
 	// TODO: add elapsed time and the key committed
-
-	viable bool
 }
 type keymap struct {
 	Commit key.Binding
@@ -43,7 +42,6 @@ type Model struct {
 
 	codes    []string
 	state    bufferCheck
-	commit   CommitMsg
 	flashing bool
 }
 
@@ -71,17 +69,19 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		// commit
 		if key.Matches(msg, m.KeyMap.Commit) {
 			m.Blur()
-			m.commit = CommitMsg{
-				Input:   m.textInput.Value(),
-				Correct: m.state == matched,
-			}
-
-			// flash before committing
 			m.flashing = true
-			return m, tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg { return flashDoneMsg{} })
+
+			correct := m.state == matched
+			commit := CommitMsg{
+				Input:   m.textInput.Value(),
+				Correct: correct,
+			}
+			return m, tea.Batch(
+				func() tea.Msg { return commit },
+				tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg { return flashedMsg{correct: correct} }),
+			)
 
 		} else if len(msg.Text) == 0 {
 			m.textInput, cmd = m.textInput.Update(msg)
@@ -101,18 +101,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.textInput, cmd = m.textInput.Update(msg)
 		m.checkInput()
 
-	// TODO: Send 2 messages, flash and commit, at the same time using tea.Batch(), and update the view only after flashdone.
-	// - The verdict is a fact at commit time. Holding it back makes the host wait 500ms for a purely visual effect, leaving it no way to opt out.
-	// - A game may want its own feedback, such as a sound or a score bump, at the moment of commit, not after the typer's animation.
-	// - Elapsed time and tests stay free of the tick.
-	//
-	// The typer sends a FlashedMsg when the flash ends, and the host waits for it before swapping the prompt and calling SetCodes.
-	case flashDoneMsg:
-		// done flashing, now commit
+	case flashedMsg:
 		m.flashing = false
-		cmd = func() tea.Msg {
-			return m.commit
-		}
+		cmd = func() tea.Msg { return FlashedMsg{Correct: msg.correct} }
 	}
 	return m, cmd
 }

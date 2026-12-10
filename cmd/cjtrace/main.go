@@ -35,10 +35,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case cjtyper.CommitMsg:
 		if msg.Correct {
 			m.idx++
+		}
+		return m, nil
+
+	case cjtyper.FlashedMsg:
+		if msg.Correct {
 			if m.idx == len(m.pool) {
 				return m, tea.Quit
 			}
-
 			char := m.pool[m.idx]
 			m.prompt = string(char)
 			m.typer.SetCodes(m.dataset[char].Codes)
