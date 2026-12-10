@@ -4,6 +4,7 @@ package cjtyper
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -12,9 +13,15 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-type flashedMsg struct{ correct bool }
+var lastId atomic.Int64
+
+type flashedMsg struct {
+	id      int
+	correct bool
+}
 type FlashedMsg struct{ Correct bool }
 type CommitMsg struct {
+	Id      int
 	Input   string
 	Correct bool
 	// TODO: add elapsed time and the key committed
@@ -31,11 +38,11 @@ const (
 	matched
 )
 
-// TODO: add an id to make it trackable in the program
 type Model struct {
 	MarkWrongKey bool
 	KeyMap       keymap
 
+	id             int
 	textInput      textinput.Model
 	correctStyle   lipgloss.Style
 	incorrectStyle lipgloss.Style
@@ -52,6 +59,7 @@ func New() Model {
 	kmap := keymap{Commit: key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("space", "commit"))}
 
 	m := Model{
+		id:           nextId(),
 		textInput:    ti,
 		KeyMap:       kmap,
 		MarkWrongKey: true,
@@ -75,12 +83,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 			correct := m.state == matched
 			commit := CommitMsg{
+				Id:      m.id,
 				Input:   m.textInput.Value(),
 				Correct: correct,
 			}
 			return m, tea.Batch(
 				func() tea.Msg { return commit },
-				tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg { return flashedMsg{correct: correct} }),
+				tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg { return flashedMsg{id: m.id, correct: correct} }),
 			)
 
 		} else if len(msg.Text) == 0 {
@@ -102,6 +111,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.checkInput()
 
 	case flashedMsg:
+		if msg.id != m.id {
+			return m, nil
+		}
 		m.flashing = false
 		cmd = func() tea.Msg { return FlashedMsg{Correct: msg.correct} }
 	}
@@ -156,6 +168,10 @@ func DefaultStyles(isDark bool) Styles {
 	}
 }
 
+func (m Model) Id() int {
+	return m.id
+}
+
 func (m Model) Styles() Styles {
 	return Styles{
 		Input:     m.textInput.Styles(),
@@ -186,4 +202,8 @@ func (m *Model) Focus() {
 
 func (m *Model) Blur() {
 	m.textInput.Blur()
+}
+
+func nextId() int {
+	return int(lastId.Add(1))
 }
